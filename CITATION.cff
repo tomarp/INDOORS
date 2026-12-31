@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it as below. A citation for the dataset will be added when it is published."
+type: software
+title: "INDOORS: code for the INdoor Dataset Of Office Room Sensing"
+authors:
+  - family-names: Tomar
+    given-names: Puneet
+    orcid: "https://orcid.org/0000-0002-5168-5471"
+    affiliation: "University of Perugia"
+repository-code: "https://github.com/tomarp/INDOORS"
+keywords:
+  - indoor environmental quality
+  - office buildings
+  - long-term monitoring
+  - wireless sensor network

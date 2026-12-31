@@ -1,73 +1,74 @@
-# README — From raw `SA_G_*.tsv` to per‑office CSVs
+# INDOORS
 
-## Quick start
+*INdoor Dataset Of Office Room Sensing*
+
+INDOORS is a long-term record of indoor conditions in seven occupied offices at the University of Perugia, Italy. A
+wireless sensor network measured air temperature, illuminance, the electric current of two circuits, and the state of one
+window and one door in each office every 5 minutes, from 23 April 2015 to 18 September 2024. From the end of 2022, three
+offices also have CO₂, relative humidity and globe temperature.
+
+This repository has the code that builds, documents and checks the dataset. **The data are not in it.** The dataset
+(version 1.0.0, 4,367,986 room records and 434,332 air-quality records) is being prepared for Zenodo; the DOI will be
+added here.
+
+> **Note on the earlier scripts.** These scripts replace `split_by_office.py` and `clean_office_csvs.py` of September 2025,
+> which had errors: the window and door columns were shifted by one field, wrong gateway times after restarts (3.5 % of
+> the scans) were not corrected, repeated records were kept, and a record was dropped if any one value was missing.
+> Please do not use files made with them.
+
+## Repository
+
+```text
+code/prepare_dataset/
+├── build_indoors_dataset.py       gateway logs → data files and computed metadata tables
+├── technical_validation.py        checks of time, contacts and node locations against physical evidence
+├── package_indoors_dataset.py     documentation, Frictionless data package, checksums, zip
+├── validate_indoors_dataset.py    structure, codes, time axis and checksums of a finished dataset
+└── requirements.txt               package versions used
+tests/                             tests of the processing rules with synthetic records
+data/README.md                     where the data are
+```
+
+## What the code does
+
+1. **Reads** the log files of the gateway and leaves out repeated copies.
+2. **Rebuilds the time axis.** The gateway ran on UTC+01:00 all year. After a restart it used an internal clock that was 1 to
+   3 h ahead until it was synchronised. The offset follows from the backward time step at the synchronisation. An
+   unexplained step stops the program.
+3. **Assigns nodes to offices.** Two of the five room nodes were moved once. The window and door inputs of these two nodes
+   are exchanged between the first and the second office.
+4. **Flags every value** as valid, missing, removed, suspect or saturated. Only values that cannot be measurements are
+   removed. Nothing is interpolated or smoothed.
+5. **Validates against physical evidence:** first daylight in the rooms against the computed sunrise, the air temperature
+   response in winter to a window that opens, and the temperature of each air-quality node against all room nodes.
+
+The rules, their limits and all known problems of the data are in the README of the dataset.
+
+## Running it
+
+Python 3.10 or later is needed.
+
 ```bash
-pip install pandas numpy
-python split_by_office_v3.py \
-  --in_dir /path/to/raw_tsvs \
-  --out_dir /path/to/out_offices \
-  --apply_cal
+pip install -r code/prepare_dataset/requirements.txt pytest
+
+python -m pytest tests                                                            # no data needed
+
+# with the published dataset
+python code/prepare_dataset/validate_indoors_dataset.py <INDOORS_dataset>
+python code/prepare_dataset/technical_validation.py <INDOORS_dataset>             # writes <INDOORS_dataset>/validation/
+
+# with the raw logs (kept by the authors)
+python code/prepare_dataset/build_indoors_dataset.py --raw <logs> --out <INDOORS_dataset>
+python code/prepare_dataset/package_indoors_dataset.py --dataset <INDOORS_dataset>
 ```
 
-Outputs:
-- `office_12.csv, office_14.csv, office_15.csv, office_16.csv, office_17.csv, office_18.csv, office_19.csv`
-- `assignment_summary.txt`
+## Licence
 
-## Detailed procedure
+The dataset will be published under CC BY 4.0. This includes the copies of these scripts in the dataset.
 
-1) **Collect raw files**  
-Place all `SA_G_*.tsv` files in a directory. The script reads the `[Data]` section only.
+## Funding
 
-2) **Run the mapper**  
-Use `--apply_cal` to convert channels that look like **volts** to engineering units (99th percentile ≤ 12 V). Already‑scaled channels are preserved.
+The preparation of the dataset was funded by the European Union's Horizon Europe programme under the Marie
+Skłodowska-Curie Doctoral Network MuSIC (grant agreement No. 101073357).
 
-3) **Office assignment**  
-Rules:  
-- Fixed: `1A057E0→19`, `1A057E5→17`, `19F798E→15`.  
-- Date splits, boundary day to later office:  
-  `19F7993: <2019-10-31 → 14; ≥2019-10-31 → 16`  
-  `1A00DBE: <2016-10-25 → 12; ≥2016-10-25 → 18`
-
-4) **Variable mapping**  
-Each node contributes a defined set of variables. See the table in **METADATA.md §2**. Headers in each `office_*.csv` are the union of variables seen in that office’s contributing nodes.
-
-5) **Units and equations**  
-For channels detected as volts, apply:  
-\\[ M = c_0 + c_1 V + c_2 V^2 \\]  
-Coefficients: Illuminance 200, CO₂ 200, Ta 5, RH 10, Tglobe 1, AirTemp 1, ElecA 1. See **METADATA.md §4**.
-
-6) **Missing values**  
-Blanks or non‑parsable tokens become empty cells in CSV. DIOs become 0/1 when possible, else blank.
-
-7) **Repeatability**  
-Record script version and Git commit. Keep `assignment_summary.txt` with row counts for change tracking.
-
-## Validation snippets
-
-### A. Check day–night illuminance pattern per office
-```python
-import pandas as pd
-from pathlib import Path
-
-p = Path("/path/to/out_offices")
-df = pd.read_csv(p/"office_14.csv", parse_dates=["Time"])
-df["hour"] = df["Time"].dt.hour
-print(df.groupby("hour")["Illuminance_lx"].median())
-```
-
-### B. Spot channels that were converted from volts
-```python
-import pandas as pd, numpy as np
-def looks_like_volts(x):
-    v = pd.to_numeric(x, errors="coerce")
-    v = v[np.isfinite(v)]
-    return (np.percentile(v, 99) <= 12) if len(v) else False
-
-df = pd.read_csv("/path/to/out_offices/office_18.csv")
-print({c: looks_like_volts(df[c]) for c in df.columns if c.endswith(("_C","_lx","_ppm","_pct"))})
-```
-
-## Known caveats
-- Time zone is not embedded; confirm whether `Time` is local or UTC in your deployment logs.
-- If any node had on‑node polynomial scaling, do **not** use `--apply_cal`. The script will otherwise detect volts and may double‑scale.
-- Outdoor node(s) should be excluded upstream if present.
+Questions: please open a [GitHub issue](https://github.com/tomarp/INDOORS/issues).
