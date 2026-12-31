@@ -1,0 +1,12 @@
+# Not published here: raw logs, the dataset (Zenodo), manuscripts, private files
+/data/*
+!/data/README.md
+/studies/
+/admin/
+/archive/
+
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
+.DS_Store
